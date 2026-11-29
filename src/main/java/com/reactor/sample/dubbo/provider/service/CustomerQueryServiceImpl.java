@@ -15,10 +15,11 @@ import java.util.List;
 public final class CustomerQueryServiceImpl implements CustomerQueryService, AutoCloseable {
 
     private final PostgresCustomerRepository customerRepository;
-    private final CustomerQueryJsonWriter jsonWriter = new CustomerQueryJsonWriter();
+    private final CustomerQueryJsonWriter jsonWriter;
 
     public CustomerQueryServiceImpl(PostgresCustomerRepository customerRepository) {
         this.customerRepository = customerRepository;
+        this.jsonWriter = new CustomerQueryJsonWriter(customerRepository.customerQueryMaxPayloadBytes());
     }
 
     public void warmupDatabase() {
@@ -53,7 +54,7 @@ public final class CustomerQueryServiceImpl implements CustomerQueryService, Aut
         if (query == null) {
             throw new IllegalArgumentException("Segment query must not be null");
         }
-        return jsonWriter.customerSummaries(customerRepository.findCustomersBySegment(query.segment(), query.limit()));
+        return customerSummaries(query.segment(), query.limit());
     }
 
     @Override
@@ -61,8 +62,16 @@ public final class CustomerQueryServiceImpl implements CustomerQueryService, Aut
         if (limit < Integer.MIN_VALUE || limit > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Segment limit must fit a signed integer");
         }
-        return jsonWriter.customerSummaries(customerRepository.findCustomersBySegment(
-                decodeSegment(segmentUtf8), (int) limit));
+        return customerSummaries(decodeSegment(segmentUtf8), (int) limit);
+    }
+
+    private byte[] customerSummaries(String segment, int limit) {
+        var rows = jsonWriter.customerSummaries();
+        customerRepository.forEachCustomerBySegment(segment, limit, row -> {
+            rows.append(row);
+            return true;
+        });
+        return rows.finish();
     }
 
     static String decodeSegment(byte[] segmentUtf8) {

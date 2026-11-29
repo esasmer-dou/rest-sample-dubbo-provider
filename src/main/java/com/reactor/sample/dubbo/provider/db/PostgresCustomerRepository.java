@@ -8,11 +8,14 @@ import com.reactor.sample.model.customer.CustomerCountsJdbcMapper;
 import com.reactor.sample.model.customer.SampleCustomer;
 import com.reactor.sample.model.customer.SampleCustomerJdbcMapper;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
 
 public final class PostgresCustomerRepository extends JdbcRepository {
+
+    private final int customerQueryMaxPayloadBytes;
     private final com.reactor.rust.jdbc.PostgresIdempotency statusCommands;
     private final boolean idempotencyEnabled;
 
@@ -65,9 +68,13 @@ public final class PostgresCustomerRepository extends JdbcRepository {
             """;
 
     private PostgresCustomerRepository(DubboApplicationProperties properties) {
-        super(
-                HikariDataSources.create(properties.asProperties(), "sample.db"),
-                properties.getBoolean("sample.db.schema-init"));
+        this(HikariDataSources.create(properties.asProperties(), "sample.db"), properties);
+    }
+
+    PostgresCustomerRepository(DataSource dataSource, DubboApplicationProperties properties) {
+        super(dataSource, properties.getBoolean("sample.db.schema-init"));
+        // Reuse the existing native response-body cap; do not add a second JSON limit setting.
+        customerQueryMaxPayloadBytes = properties.getInt("sample.native-provider.max-payload-bytes", 262144);
         idempotencyEnabled = properties.getBoolean("sample.command.idempotency.enabled", false);
         statusCommands = idempotencyEnabled ? new com.reactor.rust.jdbc.PostgresIdempotency(
                 transactions(), properties.getInt("sample.command.idempotency.timeout-seconds", 2),
@@ -91,10 +98,25 @@ public final class PostgresCustomerRepository extends JdbcRepository {
 
     public List<SampleCustomer> findCustomersBySegment(String segment, int limit) {
         int boundedLimit = Math.max(1, Math.min(limit, 100));
-        return query("Find customers by segment", SELECT_CUSTOMERS_BY_SEGMENT, statement -> {
+        return query("Find customers by segment", SELECT_CUSTOMERS_BY_SEGMENT,
+                segmentQueryBinder(segment, boundedLimit), SampleCustomerJdbcMapper::map);
+    }
+
+    public int forEachCustomerBySegment(String segment, int limit, RowSink<SampleCustomer> sink) {
+        int boundedLimit = Math.max(1, Math.min(limit, 100));
+        return forEachRow("Find customers by segment", SELECT_CUSTOMERS_BY_SEGMENT,
+                segmentQueryBinder(segment, boundedLimit), SampleCustomerJdbcMapper::map, boundedLimit, sink);
+    }
+
+    public int customerQueryMaxPayloadBytes() {
+        return customerQueryMaxPayloadBytes;
+    }
+
+    private static SqlBinder segmentQueryBinder(String segment, int boundedLimit) {
+        return statement -> {
             statement.setString(1, segment == null || segment.isBlank() ? "standard" : segment);
             statement.setInt(2, boundedLimit);
-        }, SampleCustomerJdbcMapper::map);
+        };
     }
 
     public CustomerCounts countCustomersByStatus() {

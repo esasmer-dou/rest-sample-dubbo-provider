@@ -15,8 +15,9 @@ kabulünden ayrıdır.
 | --- | --- | --- | --- |
 | `stream-catalog-provider` | `com.reactor.sample.dubbo.provider.streamcatalog.StreamCatalogProviderApplication` | `target/stream-catalog-provider` | `stream-catalog-provider.properties` |
 | `native-provider` | `com.reactor.sample.dubbo.provider.nativeprovider.NativeProviderApplication` | `target/native-provider` | `native-provider.properties` |
+| `native-full-provider` | `com.reactor.sample.dubbo.provider.nativefull.NativeFullProviderApplication` | `target/native-full-provider` | `native-full-provider.properties` |
 
-İkisi de veritabanı ve ZooKeeper olmadan, boş group ve `0.0.0` version ile
+İlk iki profil veritabanı ve ZooKeeper olmadan, boş group ve `0.0.0` version ile
 `CatalogJsonService` ve `StreamCatalogService` sunar. Kullanılan Java sınıfları
 aynıdır: `CatalogJsonServiceImpl` ve `StreamCatalogServiceImpl`. Motor
 karşılaştırmasında farklı/eski payload yerine resmî profili kontrol olarak kullanın.
@@ -27,6 +28,68 @@ Native profil; resmî Dubbo/HessianLite, Netty, ZooKeeper/Curator, Spring ve yal
 derlemede gereken annotation/processor artifact'lerini bağımlılık ağacında reddeder.
 Eski API JAR'ında kullanılmayan legacy sınıfların bulunması, resmî motorun
 yüklendiği anlamına gelmez.
+
+## Tam Java Servis Yüzeyi
+
+`native-full-provider` ayrı ve isteğe bağlı bir kaynak derlemesidir. Mevcut Java
+uygulamalarını generated şemalarla aynı ortak ABI-3 JNI motoruna bağlar. SQL,
+transaction, validation ve isteğe bağlı idempotency Java'da kalır. Apache Dubbo,
+HessianLite, Netty, Spring veya ZooKeeper runtime bağımlılığı eklenmez. Desteklenen
+sample sözleşmesidir; genel Apache Dubbo eşdeğerliği iddiası değildir.
+
+Aşağıdaki interface'lerin paketi `com.reactor.rust.dubbo.sample`, group boş,
+version `0.0.0` olur. Tam envanter 22 mevcut metottur; yeni endpoint veya alias yoktur:
+
+| Interface | Mevcut metotlar |
+| --- | --- |
+| `NestedCatalogService` (6) | `byte[] getNestedCatalogJson()`, `String getCatalogTitle()`, `int countCatalogItems()`, `CatalogInfo getCatalogInfo()`, `List<CatalogItem> listFeaturedItems(int)`, `Map<String,String> getCatalogAttributes()` |
+| `CustomerCommandService` (6) | `byte[] createCustomer(byte[])`, `byte[] patchCustomerSegment(long,byte[])`, `byte[] patchCustomerStatus(long,byte[])`, `byte[] deleteCustomer(long,byte[])`, `CustomerMutationResult createCustomerTyped(CreateCustomerCommand)`, `CustomerMutationResult patchCustomerStatusTyped(long,String,String)` |
+| `CustomerQueryService` (8) | `byte[] getDatabaseCustomersJson()`, `CustomerSummary getCustomer(long)`, `List<CustomerSummary> findCustomersBySegment(String,int)`, `byte[] findCustomersBySegmentJson(byte[])`, `byte[] findCustomersBySegmentUtf8(long,byte[])`, `CustomerStats getCustomerStats()`, `boolean customerExists(long)`, `String getCustomerDisplayName(long)` |
+| `CatalogJsonService` (1) | `byte[] getNestedCatalogJson()` |
+| `StreamCatalogService` (1) | `List<StreamCatalogRow> read(int)` |
+
+Kapalı şemalar gerçek scalar/string/binary dönüşleri, nullable record'ları
+(nullable `Long` müşteri kimliği dahil), typed record listelerini, nested stream
+record/tag listelerini ve katalog `Map<String,String>` dönüşünü destekler.
+Genel/unknown object codec yoktur. Bulunamayan müşteri protocol null sonucu kalır.
+
+Önce güncel JDBC helper dahil eşleşen kaynak bağımlılıklarını hazırlayın. Yalnız
+bu profili seçin. Varsayılan, static, query ve Compose profilleri değişmez.
+Workspace kökünden, eşleşen Linux ortamınızda:
+
+```bash
+mvn -B -ntp -f rest-sample-dubbo-provider/pom.xml -Pnative-full-provider -Dmaven.test.skip=true package
+java -Xms16m -Xmx96m -XX:ActiveProcessorCount=1 \
+  -Dreactor.dubbo.native.path=/opt/reactor/native/librust_dubbo.so \
+  -Dsample.db.jdbc-url=jdbc:postgresql://postgres:5432/reactor_sample \
+  -Dsample.db.username=reactor -Dsample.db.password=CHANGE_ME \
+  -jar rest-sample-dubbo-provider/target/native-full-provider/rest-sample-dubbo-provider-0.8.2.jar
+```
+
+Doğrulanmış ortak **ABI-3** dosyasını kullanın; REST ABI-29 dosyasını değil.
+Şemayı dışarıda hazırlayın. Profil read/write DB oturumları, 2 bağlantı, 2 business
+worker, kuyruk 16, 262144-byte payload, input koleksiyon sınırı 1024 ve 5000-ms
+request/drain deadline kullanır. Schema-init ve warmup varsayılan kapalıdır.
+Mevcut `dubbo.provider.service.<interface>[.method.<metot>].max-concurrent`
+anahtarları generated metadata'dan çözülür; tam sınıf adı önceliklidir. Servis
+sınırı native servis eşzamanlılığını, metot sınırı kendi servis sınırını aşamaz.
+Patch/delete varsayılan sınırları 1 kalır.
+
+`StreamCatalogService` iş girdisi `0..10000` kalır; generated output listesi
+**4096** öğeyi aşarsa açık hata verir, kırpılmaz. Değişmeyen payload sınırı daha
+küçük sonuçları da reddedebilir. Timeout veya encode/write hatası, commit olmuş
+Java command'ını geri almaz; kör retry yapmayın. Yapılandırılmış mevcut Java
+idempotency yolunu kullanın. Tüm arayüzlere bağlanan listener'ı size ait ağla
+sınırlayın; profil authentication veya registry eklemez.
+
+EmaTech hazırlığı: `NativeFullProviderTest` generated codec, null, typed/raw
+command, nested list/map ve koleksiyon sınırlarını kapsar.
+`NativeFullProviderLiveIT` varsayılan olmayan açık bir selector'dır. Size ait
+PostgreSQL için `REACTOR_TEST_JDBC_URL`, `REACTOR_TEST_JDBC_USER`,
+`REACTOR_TEST_JDBC_PASSWORD`, `-Dreactor.dubbo.native.path=...` ve boş bir
+`-Ddubbo.provider.port=...` ister. Tek yeni JVM'de 22 gerçek metodu ve hata sonrası
+toparlanmayı dener; yalnız seçilen test DB'sinde şema hazırlayabilir. Test kaynakları
+performans veya hedef platform kabulü anlamına gelmez.
 
 ## Derleme Ve Çalıştırma
 

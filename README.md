@@ -20,6 +20,7 @@ Separate native-provider and native DB-query profiles show bounded query/streami
 
 [Usage guide](docs/functional-operations.md) · [Release notes](docs/RELEASE_NOTES_v0.8.3.md)
 
+[Usage guide](docs/functional-operations.md) · [Release notes](docs/RELEASE_NOTES_v0.8.2.md)
 
 New usage guide: [New usage examples](docs/functional-operations.md).
 
@@ -59,7 +60,6 @@ consumer can forward the result through Rust without decoding a customer DTO lis
 The input limit is 4096 bytes. The existing typed method is not removed. Update
 the shared contract and both applications before enabling the consumer option
 `sample.consumer.segment-native-json=true`.
-
 
 Package only the service surface this provider exports. A runtime property can disable behavior,
 but it cannot remove already packaged Dubbo, database, model, or service classes.
@@ -126,6 +126,7 @@ Choose one provider shape.
 | Small ready-JSON catalog provider | `catalog-static-provider` | One catalog interface; no DB and no ZooKeeper |
 | Read-only PostgreSQL provider | `db-query-provider` | Customer queries and HikariCP; no commands |
 | Catalog, queries, and commands | `full-provider` | Full sample; active by default |
+| All five sample interfaces on shared JNI transport | `native-full-provider` | Explicit opt-in; read/write PostgreSQL and generated closed schemas; [setup/limits](docs/NATIVE_PROVIDER.md#full-java-service-surface) |
 
 Do not package the full provider when the service only needs one catalog method. The smaller profile loads fewer classes and uses less memory.
 
@@ -213,7 +214,7 @@ java `
 
 The database schema must exist. For Linux, use the matching ABI-3 `librust_dubbo.so`
 path instead of the Windows DLL. Configure the consumer with the same static address
-as the normal provider. The six query methods, interface name, records, lists and
+as the normal provider. The eight query methods, interface name, records, lists and
 HTTP response shapes stay the same. Only call query routes with this profile.
 
 **First introduced in consumer 0.8.1:** the readiness selection and catalog gate
@@ -251,7 +252,7 @@ queue timeout does not make a saturated provider faster. Validate startup bursts
 steady traffic and consumer peak RSS separately before selecting this profile.
 
 This is an opt-in source profile, not the default production recipe. Previously
-recorded six-query checks do not establish acceptance of the current deployment.
+recorded focused query checks do not establish acceptance of the current deployment.
 Validate combined cold-load and consumer-memory behavior in the target environment.
 Do not treat lower provider RSS as a guarantee for the full stack.
 
@@ -285,6 +286,21 @@ rest-sample-dubbo-provider:20880
 ```
 
 The Service can point to one or many provider pods.
+
+Disable automatic Service environment variables in the Deployment's pod template:
+
+```yaml
+spec:
+  template:
+    spec:
+      enableServiceLinks: false
+```
+
+Keep your existing containers and other pod settings. Service DNS still works.
+Explicit `env` values also keep working. This avoids a name collision: Kubernetes
+can generate `DUBBO_PROVIDER_PORT=tcp://...` for a Service, while this application
+expects a number such as `20880` for that setting. Do not copy a `tcp://...` value
+into `dubbo.provider.port`.
 
 ### With ZooKeeper
 
@@ -507,5 +523,4 @@ The server IDs in `~/.m2/settings.xml` must match the POM:
 
 The opt-in `native-provider` profile and same-service `stream-catalog-provider`
 official baseline are documented in [Native Provider](docs/NATIVE_PROVIDER.md).
-The focused warmed-load comparison passed. These modules remain source-only and
-do not replace the published default provider; platform distribution is separate.
+These profiles are optional. Use the default provider if you do not need a native transport.

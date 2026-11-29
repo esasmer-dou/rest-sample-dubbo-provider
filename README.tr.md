@@ -20,6 +20,7 @@ Ayrı native-provider ve native DB-query profilleri, sınırlı sorgu ve streami
 
 [Kullanım rehberi](docs/functional-operations.md) · [Sürüm notları](docs/RELEASE_NOTES_v0.8.3.tr.md)
 
+[Kullanım rehberi](docs/functional-operations.md) · [Sürüm notları](docs/RELEASE_NOTES_v0.8.2.tr.md)
 
 İsteğe bağlı kaynak profili: [Netty ve HessianLite gerektirmeyen native provider](docs/NATIVE_PROVIDER.tr.md).
 
@@ -60,7 +61,6 @@ Java kodunda kalır. Consumer listeyi DTO'lara açmadan Rust üzerinden iletebil
 İstek sınırı 4096 byte olur. Eski typed metot kaldırılmaz. Önce ortak kontratı
 ve iki uygulamayı güncelleyin. Sonra consumer'da
 `sample.consumer.segment-native-json=true` seçeneğini açın.
-
 
 Yalnız provider'ın sunduğu service yüzeyini paketleyin. Runtime property davranışı kapatabilir;
 ancak pakete girmiş Dubbo, database, model veya service sınıflarını çıkaramaz.
@@ -127,6 +127,7 @@ paketlenmiş sınıfları çıkaramaz.
 | Küçük, hazır JSON katalog provider | `catalog-static-provider` | Tek katalog interface'i; DB ve ZooKeeper yok |
 | Yalnızca PostgreSQL okuyan provider | `db-query-provider` | Müşteri sorguları ve HikariCP; komut yok |
 | Katalog, sorgu ve komut | `full-provider` | Tam sample; varsayılan profil |
+| Beş sample interface'i ortak JNI taşımasında | `native-full-provider` | Açık opt-in; read/write PostgreSQL ve generated kapalı şemalar; [kurulum/sınırlar](docs/NATIVE_PROVIDER.tr.md#tam-java-servis-yüzeyi) |
 
 Servis yalnızca tek catalog metoduna ihtiyaç duyuyorsa full provider paketlemeyin. Küçük profile daha az sınıf yükler ve daha az memory kullanır.
 
@@ -213,7 +214,7 @@ java `
 
 Veritabanı şeması önceden hazırlanmış olmalıdır. Linux'ta Windows DLL yerine aynı
 ABI-3 sürümüne ait `librust_dubbo.so` yolunu verin. Consumer'ın static adres ayarı
-değişmez. Altı sorgu metodu, interface adı, record ve list dönüşleri, HTTP yanıt
+değişmez. Sekiz sorgu metodu, interface adı, record ve list dönüşleri, HTTP yanıt
 biçimleri korunur. Bu profille yalnız sorgu rotalarını çağırın.
 
 **İlk kez consumer 0.8.1 ile sunuldu:** aşağıdaki readiness
@@ -252,7 +253,7 @@ HTTP kuyruk süresini uzatmak, dolu provider'ı hızlandırmaz. Bu profili seçm
 başlangıç yükünü, kararlı trafiği ve consumer tepe RSS'ini ayrı ayrı ölçün.
 
 Bu profil isteğe bağlıdır; varsayılan production reçetesi değildir. Önceden kaydedilmiş
-altı sorgu kontrolü, güncel kurulumun kabulünü kanıtlamaz. Başlangıç yükü ve consumer
+odaklı sorgu kontrolleri, güncel kurulumun kabulünü kanıtlamaz. Başlangıç yükü ve consumer
 belleğini hedef ortamda birlikte doğrulayın. Provider RSS'inin düşmesi, tüm sistemin
 kabulü anlamına gelmez.
 
@@ -286,6 +287,21 @@ rest-sample-dubbo-provider:20880
 ```
 
 Service bir veya birden fazla provider pod'una yönlenebilir.
+
+Deployment'ın pod şablonunda otomatik Service ortam değişkenlerini kapatın:
+
+```yaml
+spec:
+  template:
+    spec:
+      enableServiceLinks: false
+```
+
+Mevcut container ve diğer pod ayarlarını koruyun. Service DNS çalışmaya devam
+eder. Açıkça verdiğiniz `env` değerleri de değişmez. Bu ayar bir isim çakışmasını
+önler: Kubernetes, Service için `DUBBO_PROVIDER_PORT=tcp://...` üretebilir.
+Uygulama ise bu ayarda `20880` gibi bir sayı bekler. `dubbo.provider.port`
+değerine `tcp://...` adresi yazmayın.
 
 ### ZooKeeper ile
 

@@ -15,8 +15,9 @@ is separate from target-platform distribution and combined product qualification
 | --- | --- | --- | --- |
 | `stream-catalog-provider` | `com.reactor.sample.dubbo.provider.streamcatalog.StreamCatalogProviderApplication` | `target/stream-catalog-provider` | `stream-catalog-provider.properties` |
 | `native-provider` | `com.reactor.sample.dubbo.provider.nativeprovider.NativeProviderApplication` | `target/native-provider` | `native-provider.properties` |
+| `native-full-provider` | `com.reactor.sample.dubbo.provider.nativefull.NativeFullProviderApplication` | `target/native-full-provider` | `native-full-provider.properties` |
 
-Both export `CatalogJsonService` and `StreamCatalogService`, with empty group
+The first two export `CatalogJsonService` and `StreamCatalogService`, with empty group
 and version `0.0.0`, without a database or ZooKeeper. Both instantiate the same
 `CatalogJsonServiceImpl` and `StreamCatalogServiceImpl`. Use the official
 profile as the control for engine comparisons, not an older, different payload.
@@ -27,6 +28,68 @@ The native profile bans official Dubbo/HessianLite, Netty, ZooKeeper/Curator,
 Spring, and build-only annotation/processor artifacts from its dependency tree.
 The original API JAR still contains unused legacy classes; this is not the same
 as loading the official engine.
+
+## Full Java Service Surface
+
+`native-full-provider` is a separate, opt-in source build. It binds the existing
+Java implementations through generated schemas to the same shared ABI-3 JNI
+engine. Java still owns SQL, transactions, validation and optional idempotency.
+No Apache Dubbo, HessianLite, Netty, Spring or ZooKeeper runtime is added. This is
+the supported sample contract, not a claim of general Apache Dubbo equivalence.
+
+All interfaces below are in `com.reactor.rust.dubbo.sample`, group empty, version
+`0.0.0`. These are the complete 22 methods, not aliases or replacement endpoints:
+
+| Interface | Existing methods |
+| --- | --- |
+| `NestedCatalogService` (6) | `byte[] getNestedCatalogJson()`, `String getCatalogTitle()`, `int countCatalogItems()`, `CatalogInfo getCatalogInfo()`, `List<CatalogItem> listFeaturedItems(int)`, `Map<String,String> getCatalogAttributes()` |
+| `CustomerCommandService` (6) | `byte[] createCustomer(byte[])`, `byte[] patchCustomerSegment(long,byte[])`, `byte[] patchCustomerStatus(long,byte[])`, `byte[] deleteCustomer(long,byte[])`, `CustomerMutationResult createCustomerTyped(CreateCustomerCommand)`, `CustomerMutationResult patchCustomerStatusTyped(long,String,String)` |
+| `CustomerQueryService` (8) | `byte[] getDatabaseCustomersJson()`, `CustomerSummary getCustomer(long)`, `List<CustomerSummary> findCustomersBySegment(String,int)`, `byte[] findCustomersBySegmentJson(byte[])`, `byte[] findCustomersBySegmentUtf8(long,byte[])`, `CustomerStats getCustomerStats()`, `boolean customerExists(long)`, `String getCustomerDisplayName(long)` |
+| `CatalogJsonService` (1) | `byte[] getNestedCatalogJson()` |
+| `StreamCatalogService` (1) | `List<StreamCatalogRow> read(int)` |
+
+The closed schemas support the actual scalar/string/binary results, nullable
+records (including nullable `Long` customer IDs), typed record lists, nested stream
+record/tag lists, and catalog `Map<String,String>`. Unknown/general object codecs
+are not provided. A missing customer remains a protocol null result.
+
+Build matching source dependencies first, including the current JDBC helper; then
+choose this profile alone. Existing default, static, query and Compose profiles
+are unchanged. From the workspace root in your matching Linux environment:
+
+```bash
+mvn -B -ntp -f rest-sample-dubbo-provider/pom.xml -Pnative-full-provider -Dmaven.test.skip=true package
+java -Xms16m -Xmx96m -XX:ActiveProcessorCount=1 \
+  -Dreactor.dubbo.native.path=/opt/reactor/native/librust_dubbo.so \
+  -Dsample.db.jdbc-url=jdbc:postgresql://postgres:5432/reactor_sample \
+  -Dsample.db.username=reactor -Dsample.db.password=CHANGE_ME \
+  -jar rest-sample-dubbo-provider/target/native-full-provider/rest-sample-dubbo-provider-0.8.2.jar
+```
+
+Use the verified shared **ABI-3** library, not the REST ABI-29 library. Provision
+the schema externally. The profile uses read/write sessions, pool size 2, two
+business workers, queue 16, 262144-byte payloads, input collections 1024 and
+5000-ms request/drain deadlines. Schema initialization and warmup default off.
+Existing `dubbo.provider.service.<interface>[.method.<method>].max-concurrent`
+keys are resolved from generated metadata, with fully-qualified names taking
+precedence. Service limits cannot exceed native service concurrency; method
+limits cannot exceed their service. Patch/delete defaults remain 1.
+
+`StreamCatalogService` business input remains `0..10000`, but generated output
+lists above **4096** are explicitly rejected, never truncated. The unchanged
+payload cap may reject smaller results too. A timeout or encode/write failure
+does not undo a Java command that already committed; do not blindly retry it.
+Use existing Java idempotency where configured. Restrict the all-interface
+listener to your owned network; this profile adds no authentication or registry.
+
+Focused EmaTech preparation: `NativeFullProviderTest` covers generated codecs,
+nulls, typed/raw commands, nested list/map and collection limits.
+`NativeFullProviderLiveIT` is an explicit, non-default selector: it needs an owned
+PostgreSQL database via `REACTOR_TEST_JDBC_URL`, `REACTOR_TEST_JDBC_USER`,
+`REACTOR_TEST_JDBC_PASSWORD`, plus `-Dreactor.dubbo.native.path=...` and an unused
+`-Ddubbo.provider.port=...`. It exercises all 22 real methods and error recovery
+in one fresh JVM; it may initialize only that test database. No performance or
+target-platform acceptance is implied by these test sources.
 
 ## Build And Run
 
