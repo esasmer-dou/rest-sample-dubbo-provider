@@ -61,7 +61,7 @@ java \
 | `-Pnative-db-query-provider` | Native Rust Dubbo provider for PostgreSQL customer queries |
 | `-Pnative-full-provider` | Native Rust Dubbo provider for full catalog + customer CRUD |
 | `-Pstream-catalog-provider` | Large-list streaming catalog provider (`StreamCatalogService`) |
-| `-Pglowroot` | Adds optional Glowroot telemetry integration (`0.7.1`) |
+| `-Pglowroot` | Adds optional Glowroot telemetry integration (`0.8.0`) |
 
 Build a native profile example:
 
