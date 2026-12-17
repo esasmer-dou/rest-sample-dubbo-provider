@@ -61,7 +61,7 @@ java \
 | `-Pnative-db-query-provider` | PostgreSQL müşteri sorguları için native Rust Dubbo provider |
 | `-Pnative-full-provider` | Katalog + tam müşteri CRUD için native Rust Dubbo provider |
 | `-Pstream-catalog-provider` | Büyük liste streaming katalog provider'ı (`StreamCatalogService`) |
-| `-Pglowroot` | İsteğe bağlı Glowroot telemetri entegrasyonunu (`0.9.0`) ekler |
+| `-Pglowroot` | İsteğe bağlı Glowroot telemetri entegrasyonunu (`0.10.0`) ekler |
 
 Native profil derleme örneği:
 
